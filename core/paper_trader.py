@@ -8,8 +8,10 @@ Live Paper Trading & Hourly Monitoring Engine for China A-Shares.
 """
 
 import os
+import sys
 import json
 import time
+import ctypes
 import threading
 from datetime import datetime, timedelta
 from typing import Dict, Any, List, Optional, Tuple
@@ -608,15 +610,27 @@ class PaperTradingManager:
             "portfolio": summary_data,
         }
 
+    def _keep_system_awake(self) -> None:
+        """Prevent Windows from entering sleep/hibernate while the monitor thread is alive (screen can still turn off)."""
+        if sys.platform == "win32":
+            try:
+                es_continuous = 0x80000000
+                es_system_required = 0x00000001
+                ctypes.windll.kernel32.SetThreadExecutionState(es_continuous | es_system_required)
+            except Exception:
+                pass
+
     def start_scheduler(self) -> None:
         """Start background daemon scheduler for hourly intraday checks & 15:05 closing reports."""
         if self._scheduler_thread is not None and self._scheduler_thread.is_alive():
             return
 
         def _loop():
-            print("[PaperScheduler] Background A-share hourly monitor started.")
+            print("[PaperScheduler] Background A-share hourly monitor started (Windows keep-awake enabled).")
+            self._keep_system_awake()
             while not self._stop_event.wait(30.0):
                 try:
+                    self._keep_system_awake()
                     now = datetime.now()
                     today_str = now.strftime("%Y-%m-%d")
                     portfolio = self.load_portfolio()

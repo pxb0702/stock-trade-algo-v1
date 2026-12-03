@@ -41,3 +41,9 @@ venv.bak/
 # OS generated files
 .DS_Store
 Thumbs.db
+
+# Runtime paper trading state & WeChat credentials
+data/paper_config.json
+data/paper_portfolio.json
+data/notification_logs.json
+data/daily_closing_report_latest.md

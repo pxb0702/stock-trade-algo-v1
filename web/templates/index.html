@@ -3,14 +3,14 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Stock Trade Algo v2.1 - A股自适应量化交易终端 (自选股动态管理)</title>
+    <title>Stock Trade Algo v2.2 - A股自适应量化交易 & 实时模拟盯盘终端</title>
     <!-- Google Fonts & FontAwesome -->
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
     <!-- ECharts CDN -->
     <script src="https://cdn.jsdelivr.net/npm/echarts@5.5.0/dist/echarts.min.js"></script>
-    <link rel="stylesheet" href="/static/css/style.css?v=2.1.7">
+    <link rel="stylesheet" href="/static/css/style.css?v=2.2.0">
 </head>
 <body>
     <div class="app-layout">
@@ -19,7 +19,7 @@
             <div class="brand">
                 <div class="logo-icon"><i class="fa-solid fa-chart-line"></i></div>
                 <div>
-                    <h1 class="logo-title">STOCK TRADE ALGO <span class="badge-version">v2.1 自选股动态管理</span></h1>
+                    <h1 class="logo-title">STOCK TRADE ALGO <span class="badge-version">v2.2 实时模拟盯盘</span></h1>
                     <p class="logo-subtitle">China A-Shares Quant Engine (Dual-Regime Trend Momentum + Oversold Swing Reversal)</p>
                 </div>
             </div>
@@ -226,6 +226,9 @@
                         <button class="tab-btn" data-tab="tradesTab">
                             <i class="fa-solid fa-list-check"></i> 交易明细流水 (<span id="tradesBadgeCount">0</span>)
                         </button>
+                        <button class="tab-btn" data-tab="paperTab" id="paperTabBtn">
+                            <i class="fa-solid fa-satellite-dish"></i> 实时模拟盘 & 微信盯盘 (¥90万)
+                        </button>
                     </div>
 
                     <div class="tab-content active" id="klineTab">
@@ -258,6 +261,107 @@
                                     <tr><td colspan="11" class="empty-state">暂无交易记录，点击"运行回测"以生成。</td></tr>
                                 </tbody>
                             </table>
+                        </div>
+                    </div>
+
+                    <!-- Tab 4: Live Paper Trading & WeChat Alert Monitor -->
+                    <div class="tab-content" id="paperTab">
+                        <div class="paper-panel">
+                            <!-- Top Summary Bar -->
+                            <div class="paper-summary-grid">
+                                <div class="paper-stat-card">
+                                    <span class="paper-stat-label">组合初始本金 (9股 × 10万)</span>
+                                    <span class="paper-stat-value" id="paperInitialCap">¥900,000.00</span>
+                                </div>
+                                <div class="paper-stat-card">
+                                    <span class="paper-stat-label">当前模拟总资产</span>
+                                    <span class="paper-stat-value" id="paperTotalEquity">¥900,000.00</span>
+                                </div>
+                                <div class="paper-stat-card">
+                                    <span class="paper-stat-label">组合累计盈亏 / 收益率</span>
+                                    <span class="paper-stat-value" id="paperTotalPnl">+¥0.00 (+0.00%)</span>
+                                </div>
+                                <div class="paper-stat-card">
+                                    <span class="paper-stat-label">盘中每小时自动调度</span>
+                                    <span class="paper-stat-value small" id="paperSchedulerBadge">运行中</span>
+                                </div>
+                            </div>
+
+                            <!-- Controls & WeChat Config Row -->
+                            <div class="paper-controls-row">
+                                <div class="paper-actions-bar">
+                                    <button type="button" class="btn-paper-primary" id="paperScanNowBtn">
+                                        <i class="fa-solid fa-radar"></i> 立即执行一次盘中扫描
+                                    </button>
+                                    <button type="button" class="btn-paper-secondary" id="paperReportNowBtn">
+                                        <i class="fa-solid fa-table"></i> 生成今日闭市汇报表
+                                    </button>
+                                    <button type="button" class="btn-paper-danger" id="paperResetBtn">
+                                        <i class="fa-solid fa-rotate-left"></i> 重置 90万 模拟盘
+                                    </button>
+                                    <span class="paper-last-check" id="paperLastCheckText">上次扫描：尚未扫描</span>
+                                </div>
+
+                                <div class="wechat-config-box">
+                                    <div class="wechat-header">
+                                        <span><i class="fa-brands fa-weixin" style="color:#10b981;"></i> 微信实时通知配置</span>
+                                        <span class="wechat-status-pill" id="wechatStatusPill">待配置 Key</span>
+                                    </div>
+                                    <div class="wechat-form-row">
+                                        <select id="wechatProvider" class="wechat-select">
+                                            <option value="serverchan">Server酱 (SendKey)</option>
+                                            <option value="pushplus">PushPlus (Token)</option>
+                                            <option value="wecom">企业微信群机器人 (Webhook)</option>
+                                        </select>
+                                        <input type="password" id="wechatSecretInput" class="wechat-input" placeholder="粘贴您的 SendKey / Token / Webhook">
+                                        <button type="button" class="btn-paper-secondary" id="saveWechatBtn">保存配置</button>
+                                        <button type="button" class="btn-paper-primary" id="testWechatBtn">发送测试消息</button>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <!-- 9 Stocks Portfolio Table -->
+                            <div class="paper-section-title">
+                                <i class="fa-solid fa-table-list"></i> 每日持仓与行情汇报表（指标数据自 2021-01-01 起计算）
+                            </div>
+                            <div class="table-responsive">
+                                <table class="trades-table" id="paperAccountsTable">
+                                    <thead>
+                                        <tr>
+                                            <th>代码</th>
+                                            <th>名称</th>
+                                            <th>最新价</th>
+                                            <th>今日涨跌</th>
+                                            <th>策略状态</th>
+                                            <th>持股(可卖T+1)</th>
+                                            <th>持仓成本</th>
+                                            <th>可用现金</th>
+                                            <th>持仓市值</th>
+                                            <th>单股总资产</th>
+                                            <th>累计盈亏</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody id="paperAccountsBody">
+                                        <tr><td colspan="11" class="empty-state">点击“立即执行一次盘中扫描”获取最新实时状态。</td></tr>
+                                    </tbody>
+                                </table>
+                            </div>
+
+                            <!-- Trade & WeChat Logs Split -->
+                            <div class="paper-logs-grid">
+                                <div class="paper-log-card">
+                                    <div class="paper-section-title"><i class="fa-solid fa-bolt"></i> 模拟盘买卖成交记录</div>
+                                    <div class="paper-log-list" id="paperTradesList">
+                                        <div class="empty-state-mini">暂无模拟盘买卖成交记录（等待盘中策略信号触发）。</div>
+                                    </div>
+                                </div>
+                                <div class="paper-log-card">
+                                    <div class="paper-section-title"><i class="fa-solid fa-bell"></i> 微信通知发送日志</div>
+                                    <div class="paper-log-list" id="paperNotifList">
+                                        <div class="empty-state-mini">暂无通知记录。</div>
+                                    </div>
+                                </div>
+                            </div>
                         </div>
                     </div>
                 </div>
@@ -314,6 +418,6 @@
     <div class="toast-container" id="toastContainer"></div>
 
     <!-- Scripts -->
-    <script src="/static/js/app.js?v=2.1.7"></script>
+    <script src="/static/js/app.js?v=2.2.0"></script>
 </body>
 </html>

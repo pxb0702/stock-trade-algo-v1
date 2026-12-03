@@ -49,6 +49,70 @@ class BacktestEngine:
     """
     def __init__(self, config: Optional[TradingConfig] = None):
         self.config = config or TradingConfig()
+
+    def calculate_buy_fees(self, gross_cost: float) -> float:
+        """Calculate A-share buy side fees (commission + transfer fee)."""
+        commission = max(gross_cost * self.config.commission_rate, self.config.min_commission)
+        transfer_fee = gross_cost * self.config.transfer_fee_rate
+        return commission + transfer_fee
+
+    def calculate_sell_fees(self, gross_proceeds: float) -> float:
+        """Calculate A-share sell side fees (commission + transfer fee + stamp duty)."""
+        commission = max(gross_proceeds * self.config.commission_rate, self.config.min_commission)
+        transfer_fee = gross_proceeds * self.config.transfer_fee_rate
+        stamp_duty = gross_proceeds * self.config.stamp_duty_rate
+        return commission + transfer_fee + stamp_duty
+
+    def evaluate_exit_rule(
+        self,
+        entry_price: float,
+        highest_price_seen: float,
+        high_p: float,
+        low_p: float,
+        close_p: float,
+        atr_val: float,
+        sma20_val: float,
+        is_live: bool = False,
+    ) -> Optional[Dict[str, Any]]:
+        """
+        Evaluate exit triggers (Take Profit, Hard Stop Loss, ATR Trailing Profit Lock, SMA20 Break).
+        When `is_live=True`, evaluates using live `close_p` (current market price).
+        """
+        eval_high = close_p if is_live else high_p
+        eval_low = close_p if is_live else low_p
+        max_gain = (eval_high - entry_price) / entry_price
+        gate_gain = ((highest_price_seen - entry_price) / entry_price) if is_live else max_gain
+        cur_gain = (close_p - entry_price) / entry_price
+        trailing_stop_level = highest_price_seen - (atr_val * self.config.atr_multiplier)
+
+        if max_gain >= self.config.take_profit_pct:
+            target_p = close_p if is_live else entry_price * (1.0 + self.config.take_profit_pct)
+            return {
+                "exit_price": target_p * (1.0 - self.config.slippage_pct),
+                "exit_reason": f"Target Take Profit (+{self.config.take_profit_pct*100:.1f}%)",
+            }
+
+        if (entry_price - eval_low) / entry_price >= self.config.stop_loss_pct and gate_gain < 0.015:
+            stop_p = close_p if is_live else entry_price * (1.0 - self.config.stop_loss_pct)
+            return {
+                "exit_price": stop_p * (1.0 - self.config.slippage_pct),
+                "exit_reason": f"Hard Stop Loss (-{self.config.stop_loss_pct*100:.1f}%)",
+            }
+
+        if eval_low <= trailing_stop_level and gate_gain >= 0.02:
+            raw_p = close_p if is_live else max(low_p, trailing_stop_level)
+            return {
+                "exit_price": raw_p * (1.0 - self.config.slippage_pct),
+                "exit_reason": "ATR Trailing Profit Lock",
+            }
+
+        if close_p < sma20_val and cur_gain < -0.01:
+            return {
+                "exit_price": close_p * (1.0 - self.config.slippage_pct),
+                "exit_reason": "Trend Breakdown (SMA20 Break)",
+            }
+
+        return None
         
     def run(self, df: pd.DataFrame, stock_code: str = "000001") -> Dict[str, Any]:
         """
@@ -109,59 +173,37 @@ class BacktestEngine:
             # --- 2. Check Exits for Existing Positions ---
             if shares_held > 0 and shares_available > 0 and i > entry_index:
                 highest_price_seen = max(highest_price_seen, high_p)
-                max_gain = (high_p - entry_price) / entry_price
-                cur_gain = (close_p - entry_price) / entry_price
-                
-                # Dynamic ATR Trailing Stop calculation
-                trailing_stop_level = highest_price_seen - (atr_val * self.config.atr_multiplier)
-                
+
+                exit_decision = self.evaluate_exit_rule(
+                    entry_price=entry_price,
+                    highest_price_seen=highest_price_seen,
+                    high_p=high_p,
+                    low_p=low_p,
+                    close_p=close_p,
+                    atr_val=atr_val,
+                    sma20_val=sma20_val,
+                    is_live=False,
+                )
+
                 exit_triggered = False
                 exit_price = 0.0
                 exit_reason = ""
-                
-                # Rule 1: Target Take Profit
-                if max_gain >= self.config.take_profit_pct:
+
+                if exit_decision is not None:
                     exit_triggered = True
-                    target_p = entry_price * (1.0 + self.config.take_profit_pct)
-                    exit_price = target_p * (1.0 - self.config.slippage_pct)
-                    exit_reason = f"Target Take Profit (+{self.config.take_profit_pct*100:.1f}%)"
-                    
-                # Rule 2: Hard Stop Loss (Protects against sharp drops)
-                elif (entry_price - low_p) / entry_price >= self.config.stop_loss_pct and max_gain < 0.015:
-                    exit_triggered = True
-                    stop_p = entry_price * (1.0 - self.config.stop_loss_pct)
-                    exit_price = stop_p * (1.0 - self.config.slippage_pct)
-                    exit_reason = f"Hard Stop Loss (-{self.config.stop_loss_pct*100:.1f}%)"
-                    
-                # Rule 3: ATR Trailing Stop (Ratchets to lock in profits once gained > 2%)
-                elif low_p <= trailing_stop_level and max_gain >= 0.02:
-                    exit_triggered = True
-                    exit_price = max(low_p, trailing_stop_level) * (1.0 - self.config.slippage_pct)
-                    exit_reason = "ATR Trailing Profit Lock"
-                    
-                # Rule 4: Trend Breakdown Exit (Cut losses when breaking SMA20)
-                elif close_p < sma20_val and cur_gain < -0.01:
-                    exit_triggered = True
-                    exit_price = close_p * (1.0 - self.config.slippage_pct)
-                    exit_reason = "Trend Breakdown (SMA20 Break)"
-                    
-                # Rule 5: End of Backtest Period
+                    exit_price = exit_decision["exit_price"]
+                    exit_reason = exit_decision["exit_reason"]
                 elif i == n_bars - 1:
                     exit_triggered = True
                     exit_price = close_p
                     exit_reason = "End of Backtest Period"
-                    
+
                 if exit_triggered:
                     trade_counter += 1
                     sell_shares = shares_available
                     gross_proceeds = sell_shares * exit_price
-                    
-                    # Transaction Fees
-                    commission = max(gross_proceeds * self.config.commission_rate, self.config.min_commission)
-                    transfer_fee = gross_proceeds * self.config.transfer_fee_rate
-                    stamp_duty = gross_proceeds * self.config.stamp_duty_rate  # Sell side only
-                    total_sell_fees = commission + transfer_fee + stamp_duty
-                    
+
+                    total_sell_fees = self.calculate_sell_fees(gross_proceeds)
                     net_proceeds = gross_proceeds - total_sell_fees
                     cash += net_proceeds
                     
@@ -207,9 +249,7 @@ class BacktestEngine:
                     
                     if buy_shares >= self.config.lot_size:
                         gross_cost = buy_shares * exec_buy_price
-                        commission = max(gross_cost * self.config.commission_rate, self.config.min_commission)
-                        transfer_fee = gross_cost * self.config.transfer_fee_rate
-                        total_buy_fees = commission + transfer_fee
+                        total_buy_fees = self.calculate_buy_fees(gross_cost)
                         
                         if cash >= (gross_cost + total_buy_fees):
                             cash -= (gross_cost + total_buy_fees)

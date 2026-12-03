@@ -37,12 +37,20 @@ from core.watchlist import (
     remove_stock_from_watchlist,
     reset_watchlist_to_default
 )
+from core.paper_trader import paper_manager
+from core.notifier import (
+    load_wechat_config,
+    save_wechat_config,
+    load_notification_logs,
+    send_wechat_message
+)
 
 app = Flask(
     __name__,
     template_folder=os.path.join(os.path.dirname(__file__), "templates"),
     static_folder=os.path.join(os.path.dirname(__file__), "static")
 )
+paper_manager.start_scheduler()
 
 
 @app.route("/")
@@ -293,6 +301,123 @@ def run_backtest_api():
         import traceback
         traceback.print_exc()
         return jsonify({"success": False, "error": str(e)}), 500
+
+
+# ============================================================
+# Live Paper Trading & WeChat Notification APIs (v2.2)
+# ============================================================
+
+def _mask_secret(val: str) -> str:
+    val = (val or "").strip()
+    if len(val) <= 8:
+        return "*" * len(val)
+    return val[:4] + "*" * (len(val) - 8) + val[-4:]
+
+
+def _public_wechat_config() -> dict:
+    cfg = load_wechat_config()
+    return {
+        "provider": cfg.get("provider", "serverchan"),
+        "enabled": bool(cfg.get("enabled", True)),
+        "has_serverchan_key": bool((cfg.get("serverchan_key") or "").strip()),
+        "has_pushplus_token": bool((cfg.get("pushplus_token") or "").strip()),
+        "has_wecom_webhook": bool((cfg.get("wecom_webhook") or "").strip()),
+        "serverchan_key_masked": _mask_secret(cfg.get("serverchan_key", "")),
+        "pushplus_token_masked": _mask_secret(cfg.get("pushplus_token", "")),
+        "wecom_webhook_masked": _mask_secret(cfg.get("wecom_webhook", "")),
+    }
+
+
+@app.route("/api/paper/status", methods=["GET"])
+def paper_status_api():
+    try:
+        return jsonify({
+            "success": True,
+            "portfolio": paper_manager.get_status(),
+            "wechat": _public_wechat_config(),
+            "notifications": load_notification_logs(limit=40),
+        })
+    except Exception as e:
+        return jsonify({"success": False, "message": str(e)}), 500
+
+
+@app.route("/api/paper/scan", methods=["POST"])
+def paper_scan_api():
+    try:
+        data = request.get_json(silent=True) or {}
+        allow_trade = bool(data.get("allow_trade", True))
+        result = paper_manager.run_hourly_check(allow_trade=allow_trade, verify_today_quote=False)
+        return jsonify({
+            "success": True,
+            "executed_trades": result.get("executed_trades", []),
+            "portfolio": result["portfolio"],
+            "notifications": load_notification_logs(limit=40),
+        })
+    except Exception as e:
+        return jsonify({"success": False, "message": str(e)}), 500
+
+
+@app.route("/api/paper/report", methods=["POST"])
+def paper_report_api():
+    try:
+        data = request.get_json(silent=True) or {}
+        send_wc = bool(data.get("send_wechat", True))
+        result = paper_manager.generate_daily_report(send_wechat=send_wc, verify_today_quote=False)
+        return jsonify({
+            "success": True,
+            "report": result.get("report"),
+            "portfolio": result["portfolio"],
+            "notifications": load_notification_logs(limit=40),
+        })
+    except Exception as e:
+        return jsonify({"success": False, "message": str(e)}), 500
+
+
+@app.route("/api/paper/reset", methods=["POST"])
+def paper_reset_api():
+    try:
+        summary = paper_manager.reset_portfolio()
+        return jsonify({
+            "success": True,
+            "message": "已重置模拟盘账户（每只股票 ¥100,000，总计 ¥900,000）",
+            "portfolio": summary,
+        })
+    except Exception as e:
+        return jsonify({"success": False, "message": str(e)}), 500
+
+
+@app.route("/api/paper/wechat/config", methods=["POST"])
+def paper_wechat_config_api():
+    try:
+        data = request.get_json() or {}
+        save_wechat_config(data)
+        return jsonify({
+            "success": True,
+            "message": "微信推送配置已保存",
+            "wechat": _public_wechat_config(),
+        })
+    except Exception as e:
+        return jsonify({"success": False, "message": str(e)}), 500
+
+
+@app.route("/api/paper/wechat/test", methods=["POST"])
+def paper_wechat_test_api():
+    try:
+        summary = paper_manager.get_status()["summary"]
+        md = (
+            f"这是一条来自 **Stock Trade Algo v2.2** 的微信连接测试消息：\n\n"
+            f"- 监控股票数：**{summary['stock_count']} 支**\n"
+            f"- 模拟总资金：**¥{summary['total_equity']:,.2f}**\n"
+            f"- 调度频率：交易日盘中每小时自动扫描 + 15:05 闭市表格汇总\n"
+        )
+        res = send_wechat_message("🔔 量化监控微信通道测试成功", md, event_type="TEST")
+        return jsonify({
+            "success": True,
+            "result": res,
+            "notifications": load_notification_logs(limit=40),
+        })
+    except Exception as e:
+        return jsonify({"success": False, "message": str(e)}), 500
 
 
 def start_server(port: int = 5000, debug: bool = False):

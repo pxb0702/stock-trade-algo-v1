@@ -897,3 +897,229 @@ input[type="range"] {
         grid-template-columns: repeat(2, 1fr);
     }
 }
+
+/* ================================================================
+   Paper Trading & WeChat Alert Panel (v2.2)
+   ================================================================ */
+.paper-panel {
+    padding: 16px 20px 24px;
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+}
+
+.paper-summary-grid {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 12px;
+}
+
+.paper-stat-card {
+    background: rgba(255, 255, 255, 0.03);
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius-md);
+    padding: 12px 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+
+.paper-stat-label {
+    font-size: 0.74rem;
+    color: var(--text-secondary);
+}
+
+.paper-stat-value {
+    font-family: var(--font-mono);
+    font-size: 1.15rem;
+    font-weight: 700;
+    color: var(--text-primary);
+}
+
+.paper-stat-value.small {
+    font-size: 0.92rem;
+}
+
+.paper-controls-row {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+}
+
+.paper-actions-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+}
+
+.btn-paper-primary,
+.btn-paper-secondary,
+.btn-paper-danger {
+    border: none;
+    border-radius: var(--radius-sm);
+    padding: 8px 14px;
+    font-size: 0.8rem;
+    font-weight: 600;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    transition: all 0.2s ease;
+}
+
+.btn-paper-primary {
+    background: var(--accent-blue);
+    color: #fff;
+}
+.btn-paper-primary:hover {
+    background: var(--accent-blue-hover);
+}
+
+.btn-paper-secondary {
+    background: rgba(255, 255, 255, 0.07);
+    color: var(--text-primary);
+    border: 1px solid var(--border-color);
+}
+.btn-paper-secondary:hover {
+    background: rgba(255, 255, 255, 0.12);
+}
+
+.btn-paper-danger {
+    background: rgba(239, 68, 68, 0.14);
+    color: #fca5a5;
+    border: 1px solid rgba(239, 68, 68, 0.3);
+}
+.btn-paper-danger:hover {
+    background: rgba(239, 68, 68, 0.25);
+}
+
+.paper-last-check {
+    margin-left: auto;
+    font-size: 0.76rem;
+    color: var(--text-secondary);
+    font-family: var(--font-mono);
+}
+
+.wechat-config-box {
+    background: rgba(16, 185, 129, 0.05);
+    border: 1px solid rgba(16, 185, 129, 0.22);
+    border-radius: var(--radius-md);
+    padding: 12px 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+
+.wechat-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 0.84rem;
+    font-weight: 600;
+}
+
+.wechat-status-pill {
+    font-size: 0.72rem;
+    padding: 2px 10px;
+    border-radius: 999px;
+    background: rgba(245, 158, 11, 0.15);
+    color: #fbbf24;
+    border: 1px solid rgba(245, 158, 11, 0.3);
+}
+
+.wechat-status-pill.ready {
+    background: rgba(16, 185, 129, 0.15);
+    color: #34d399;
+    border-color: rgba(16, 185, 129, 0.35);
+}
+
+.wechat-form-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    align-items: center;
+}
+
+.wechat-select,
+.wechat-input {
+    background: #0c101a;
+    border: 1px solid var(--border-color);
+    color: var(--text-primary);
+    border-radius: var(--radius-sm);
+    padding: 7px 10px;
+    font-size: 0.8rem;
+}
+
+.wechat-input {
+    flex: 1;
+    min-width: 220px;
+    font-family: var(--font-mono);
+}
+
+.paper-section-title {
+    font-size: 0.84rem;
+    font-weight: 700;
+    color: var(--text-primary);
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.paper-logs-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 14px;
+}
+
+.paper-log-card {
+    background: rgba(255, 255, 255, 0.02);
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius-md);
+    padding: 12px 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+
+.paper-log-list {
+    max-height: 240px;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.paper-log-item {
+    background: rgba(15, 23, 42, 0.65);
+    border: 1px solid rgba(255, 255, 255, 0.06);
+    border-radius: var(--radius-sm);
+    padding: 8px 10px;
+    font-size: 0.76rem;
+    line-height: 1.45;
+}
+
+.paper-log-item .meta {
+    display: flex;
+    justify-content: space-between;
+    color: var(--text-secondary);
+    font-family: var(--font-mono);
+    font-size: 0.72rem;
+    margin-bottom: 4px;
+}
+
+.empty-state-mini {
+    color: var(--text-muted);
+    font-size: 0.78rem;
+    padding: 18px 0;
+    text-align: center;
+}
+
+@media (max-width: 1100px) {
+    .paper-summary-grid {
+        grid-template-columns: repeat(2, 1fr);
+    }
+    .paper-logs-grid {
+        grid-template-columns: 1fr;
+    }
+}

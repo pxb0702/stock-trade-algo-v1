@@ -438,3 +438,123 @@ def load_stock_data(
             
     # 7. Fallback to synthetic data
     return generate_synthetic_data(code=clean_code, name=resolve_stock_name(clean_code))
+
+
+def fetch_realtime_quote(code: str) -> Optional[Dict[str, object]]:
+    """
+    Fetch real-time intraday/closing quote for an A-share stock or ETF.
+    Primary: Tencent Live Quote API; Fallback: EastMoney Quote API.
+    """
+    clean_code = "".join(filter(str.isdigit, str(code)))
+    if len(clean_code) != 6:
+        return None
+
+    prefix = get_market_prefix(clean_code)
+    url = f"http://qt.gtimg.cn/q={prefix}{clean_code}"
+    try:
+        req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
+        with urllib.request.urlopen(req, timeout=3.0) as resp:
+            content = resp.read().decode("gbk", errors="ignore")
+            parts = content.split("~")
+            if len(parts) > 37:
+                name = parts[1].strip() or resolve_stock_name(clean_code)
+                price = float(parts[3] or 0)
+                prev_close = float(parts[4] or 0)
+                open_p = float(parts[5] or 0)
+                vol_lots = float(parts[6] or 0)
+                raw_ts = parts[30].strip()
+                pct_change = float(parts[32] or 0)
+                high_p = float(parts[33] or price)
+                low_p = float(parts[34] or price)
+                turnover_wan = float(parts[37] or 0)
+
+                if price > 0 and len(raw_ts) >= 8:
+                    date_str = f"{raw_ts[:4]}-{raw_ts[4:6]}-{raw_ts[6:8]}"
+                    time_str = f"{raw_ts[8:10]}:{raw_ts[10:12]}:{raw_ts[12:14]}" if len(raw_ts) >= 14 else "15:00:00"
+                    return {
+                        "code": clean_code,
+                        "name": name,
+                        "date": date_str,
+                        "time": time_str,
+                        "price": price,
+                        "open": open_p if open_p > 0 else price,
+                        "high": high_p if high_p > 0 else price,
+                        "low": low_p if low_p > 0 else price,
+                        "prev_close": prev_close if prev_close > 0 else price,
+                        "volume": int(vol_lots * 100),
+                        "turnover": round(turnover_wan * 10000.0, 2),
+                        "pct_change": pct_change,
+                    }
+    except Exception:
+        pass
+
+    # Fallback: EastMoney live quote
+    try:
+        secid = get_secid(clean_code)
+        em_url = f"https://push2.eastmoney.com/api/qt/stock/get?secid={secid}&fields=f43,f44,f45,f46,f47,f48,f58,f60,f170"
+        req = urllib.request.Request(em_url, headers={"User-Agent": "Mozilla/5.0"})
+        with urllib.request.urlopen(req, timeout=3.0) as resp:
+            d = json.loads(resp.read().decode("utf-8")).get("data") or {}
+            price = float(d.get("f43") or 0) / 100.0
+            if price > 0:
+                today_str = datetime.now().strftime("%Y-%m-%d")
+                return {
+                    "code": clean_code,
+                    "name": str(d.get("f58") or resolve_stock_name(clean_code)),
+                    "date": today_str,
+                    "time": datetime.now().strftime("%H:%M:%S"),
+                    "price": price,
+                    "open": float(d.get("f46") or price * 100) / 100.0,
+                    "high": float(d.get("f44") or price * 100) / 100.0,
+                    "low": float(d.get("f45") or price * 100) / 100.0,
+                    "prev_close": float(d.get("f60") or price * 100) / 100.0,
+                    "volume": int(float(d.get("f47") or 0) * 100),
+                    "turnover": float(d.get("f48") or 0),
+                    "pct_change": float(d.get("f170") or 0) / 100.0,
+                }
+    except Exception:
+        pass
+    return None
+
+
+def load_stock_data_with_live(
+    code: str,
+    start_date: str = "2021-01-01",
+    end_date: Optional[str] = None
+):
+    """
+    Load daily historical data from `start_date` and merge today's live intraday bar
+    so indicators reflect the latest market price in real time.
+    """
+    today_str = end_date or datetime.now().strftime("%Y-%m-%d")
+    df = load_stock_data(code=code, start_date=start_date, end_date=today_str, use_cache=True)
+    quote = fetch_realtime_quote(code)
+
+    if df is None or len(df) == 0 or quote is None:
+        return df, quote
+
+    live_dt = pd.to_datetime(quote["date"])
+    last_dt = pd.to_datetime(df["date"].iloc[-1])
+
+    live_row = {
+        "date": live_dt,
+        "open": float(quote["open"]),
+        "high": float(quote["high"]),
+        "low": float(quote["low"]),
+        "close": float(quote["price"]),
+        "volume": float(quote["volume"]),
+        "turnover": float(quote["turnover"]),
+        "pct_change": float(quote["pct_change"]),
+    }
+
+    df = df.copy()
+    if live_dt == last_dt:
+        idx = df.index[-1]
+        for k, v in live_row.items():
+            df.at[idx, k] = v
+    elif live_dt > last_dt:
+        df = pd.concat([df, pd.DataFrame([live_row])], ignore_index=True)
+
+    df.attrs["stock_name"] = quote.get("name") or df.attrs.get("stock_name", code)
+    df.attrs["stock_code"] = quote.get("code") or code
+    return df, quote

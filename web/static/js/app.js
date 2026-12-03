@@ -13,7 +13,8 @@ document.addEventListener("DOMContentLoaded", () => {
     initCharts();
     initEventListeners();
     initWatchlistHandlers();
-    // Auto run first backtest on load for 平安银行 (000001)
+    initPaperTradingHandlers();
+    // Auto run first backtest on load
     runBacktest();
 });
 
@@ -942,4 +943,301 @@ function renderTradesTable(trades) {
     });
 
     tbody.innerHTML = rowsHtml;
+}
+
+// ----------------------------------------------------
+// Live Paper Trading & WeChat Notification Controller
+// ----------------------------------------------------
+function initPaperTradingHandlers() {
+    const paperTabBtn = document.getElementById("paperTabBtn");
+    const scanBtn = document.getElementById("paperScanNowBtn");
+    const reportBtn = document.getElementById("paperReportNowBtn");
+    const resetBtn = document.getElementById("paperResetBtn");
+    const saveWechatBtn = document.getElementById("saveWechatBtn");
+    const testWechatBtn = document.getElementById("testWechatBtn");
+    const providerSelect = document.getElementById("wechatProvider");
+    const secretInput = document.getElementById("wechatSecretInput");
+
+    if (paperTabBtn) {
+        paperTabBtn.addEventListener("click", () => {
+            loadPaperStatus();
+        });
+    }
+
+    if (providerSelect && secretInput) {
+        providerSelect.addEventListener("change", () => {
+            const p = providerSelect.value;
+            if (p === "serverchan") secretInput.placeholder = "粘贴 Server酱 SendKey (如 SCT...)";
+            else if (p === "pushplus") secretInput.placeholder = "粘贴 PushPlus Token";
+            else secretInput.placeholder = "粘贴企业微信群机器人 Webhook URL";
+        });
+    }
+
+    if (scanBtn) {
+        scanBtn.addEventListener("click", async () => {
+            scanBtn.disabled = true;
+            scanBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> 正在扫描 9 支股票实时行情...';
+            try {
+                const res = await fetch("/api/paper/scan", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ allow_trade: true })
+                });
+                const d = await res.json();
+                if (d.success) {
+                    renderPaperPortfolio(d.portfolio, null, d.notifications);
+                    const nTrades = (d.executed_trades || []).length;
+                    showToast(nTrades > 0 ? `扫描完成，已触发 ${nTrades} 笔买卖交易并发送通知` : "盘中扫描完成，各标的暂无新买卖触发", "success");
+                } else {
+                    showToast(d.message || "扫描失败", "error");
+                }
+            } catch (err) {
+                showToast(`扫描异常: ${err.message}`, "error");
+            } finally {
+                scanBtn.disabled = false;
+                scanBtn.innerHTML = '<i class="fa-solid fa-radar"></i> 立即执行一次盘中扫描';
+            }
+        });
+    }
+
+    if (reportBtn) {
+        reportBtn.addEventListener("click", async () => {
+            reportBtn.disabled = true;
+            reportBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> 生成闭市汇报表...';
+            try {
+                const res = await fetch("/api/paper/report", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ send_wechat: true })
+                });
+                const d = await res.json();
+                if (d.success) {
+                    renderPaperPortfolio(d.portfolio, null, d.notifications);
+                    showToast("今日闭市汇报表已生成并推送记录", "success");
+                } else {
+                    showToast(d.message || "生成失败", "error");
+                }
+            } catch (err) {
+                showToast(`生成异常: ${err.message}`, "error");
+            } finally {
+                reportBtn.disabled = false;
+                reportBtn.innerHTML = '<i class="fa-solid fa-table"></i> 生成今日闭市汇报表';
+            }
+        });
+    }
+
+    if (resetBtn) {
+        resetBtn.addEventListener("click", async () => {
+            if (!confirm("确定要重置模拟盘吗？所有股票将恢复初始 10 万元现金，清空持仓与成交记录。")) return;
+            try {
+                const res = await fetch("/api/paper/reset", { method: "POST" });
+                const d = await res.json();
+                if (d.success) {
+                    showToast(d.message || "模拟盘已重置", "success");
+                    loadPaperStatus();
+                }
+            } catch (err) {
+                showToast(`重置异常: ${err.message}`, "error");
+            }
+        });
+    }
+
+    if (saveWechatBtn) {
+        saveWechatBtn.addEventListener("click", async () => {
+            const provider = providerSelect ? providerSelect.value : "serverchan";
+            const secret = secretInput ? secretInput.value.trim() : "";
+            const payload = { provider, enabled: true };
+            if (secret) {
+                if (provider === "serverchan") payload.serverchan_key = secret;
+                else if (provider === "pushplus") payload.pushplus_token = secret;
+                else payload.wecom_webhook = secret;
+            }
+            try {
+                const res = await fetch("/api/paper/wechat/config", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify(payload)
+                });
+                const d = await res.json();
+                if (d.success) {
+                    showToast("微信推送配置已保存", "success");
+                    if (secretInput) secretInput.value = "";
+                    renderWechatConfig(d.wechat);
+                } else {
+                    showToast(d.message || "保存失败", "error");
+                }
+            } catch (err) {
+                showToast(`保存异常: ${err.message}`, "error");
+            }
+        });
+    }
+
+    if (testWechatBtn) {
+        testWechatBtn.addEventListener("click", async () => {
+            testWechatBtn.disabled = true;
+            try {
+                const res = await fetch("/api/paper/wechat/test", { method: "POST" });
+                const d = await res.json();
+                if (d.success && d.result) {
+                    const st = d.result.status;
+                    showToast(d.result.detail || st, st === "sent" ? "success" : (st === "failed" ? "error" : "info"));
+                    renderNotificationLogs(d.notifications);
+                }
+            } catch (err) {
+                showToast(`测试发送异常: ${err.message}`, "error");
+            } finally {
+                testWechatBtn.disabled = false;
+            }
+        });
+    }
+
+    // Load initial paper status once
+    loadPaperStatus();
+}
+
+async function loadPaperStatus() {
+    try {
+        const res = await fetch("/api/paper/status");
+        const d = await res.json();
+        if (d.success) {
+            renderPaperPortfolio(d.portfolio, d.wechat, d.notifications);
+        }
+    } catch (err) {
+        console.error("Failed to load paper status:", err);
+    }
+}
+
+function renderWechatConfig(wc) {
+    if (!wc) return;
+    const providerSelect = document.getElementById("wechatProvider");
+    const statusPill = document.getElementById("wechatStatusPill");
+    const secretInput = document.getElementById("wechatSecretInput");
+
+    if (providerSelect && wc.provider) providerSelect.value = wc.provider;
+
+    let configured = false;
+    let masked = "";
+    if (wc.provider === "serverchan") {
+        configured = wc.has_serverchan_key;
+        masked = wc.serverchan_key_masked;
+    } else if (wc.provider === "pushplus") {
+        configured = wc.has_pushplus_token;
+        masked = wc.pushplus_token_masked;
+    } else {
+        configured = wc.has_wecom_webhook;
+        masked = wc.wecom_webhook_masked;
+    }
+
+    if (statusPill) {
+        statusPill.textContent = configured ? `已配置 (${masked})` : "待配置 Key (暂存本地日志)";
+        statusPill.className = `wechat-status-pill ${configured ? "ready" : ""}`;
+    }
+    if (secretInput && !secretInput.value) {
+        secretInput.placeholder = configured ? `已配置: ${masked} (重新输入可覆盖)` : "粘贴您的 SendKey / Token / Webhook";
+    }
+}
+
+function renderPaperPortfolio(portfolio, wechat, notifications) {
+    if (wechat) renderWechatConfig(wechat);
+    if (notifications) renderNotificationLogs(notifications);
+    if (!portfolio) return;
+
+    const s = portfolio.summary || {};
+    const sch = portfolio.scheduler || {};
+
+    const initEl = document.getElementById("paperInitialCap");
+    const eqEl = document.getElementById("paperTotalEquity");
+    const pnlEl = document.getElementById("paperTotalPnl");
+    const schEl = document.getElementById("paperSchedulerBadge");
+    const lastCheckEl = document.getElementById("paperLastCheckText");
+
+    if (initEl) initEl.textContent = `¥${(s.total_initial || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+    if (eqEl) eqEl.textContent = `¥${(s.total_equity || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+    if (pnlEl) {
+        const pnl = s.total_pnl || 0;
+        const ret = s.total_return_pct || 0;
+        const sign = pnl >= 0 ? "+" : "";
+        pnlEl.textContent = `${sign}¥${pnl.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} (${sign}${ret.toFixed(2)}%)`;
+        pnlEl.className = `paper-stat-value ${pnl >= 0 ? 'pnl-pos' : 'pnl-neg'}`;
+    }
+    if (schEl) {
+        const modeText = sch.in_trading_hours ? "盘中交易时段 · 每小时自动巡检" : "非盘中时段 · 15:05自动发闭市表";
+        schEl.textContent = sch.active ? `🟢 ${modeText}` : "🔴 调度未运行";
+    }
+    if (lastCheckEl) {
+        lastCheckEl.textContent = sch.last_hourly_check ? `上次扫描：${sch.last_hourly_check}` : "上次扫描：尚未执行";
+    }
+
+    // Render 9 stocks table
+    const tbody = document.getElementById("paperAccountsBody");
+    if (tbody) {
+        const rows = portfolio.accounts || [];
+        if (rows.length === 0) {
+            tbody.innerHTML = '<tr><td colspan="11" class="empty-state">自选股列表为空。</td></tr>';
+        } else {
+            tbody.innerHTML = rows.map(r => {
+                const pctClass = r.pct_change >= 0 ? "pnl-pos" : "pnl-neg";
+                const pnlClass = r.total_pnl >= 0 ? "pnl-pos" : "pnl-neg";
+                const pctSign = r.pct_change >= 0 ? "+" : "";
+                const pnlSign = r.total_pnl >= 0 ? "+" : "";
+                const priceStr = r.last_price > 0 ? `¥${r.last_price.toFixed(2)}` : "-";
+                const costStr = r.shares_held > 0 ? `¥${r.entry_price.toFixed(2)}` : "-";
+                const sharesStr = r.shares_held > 0 ? `${r.shares_held} (${r.shares_available})` : "0";
+                return `
+                    <tr>
+                        <td>${r.code}</td>
+                        <td style="font-family:var(--font-ui);font-weight:600;">${r.name}</td>
+                        <td>${priceStr}</td>
+                        <td class="${pctClass}">${r.last_price > 0 ? `${pctSign}${r.pct_change.toFixed(2)}%` : '-'}</td>
+                        <td style="font-family:var(--font-ui);"><span class="tag-reason">${r.signal_status || '待扫描'}</span></td>
+                        <td>${sharesStr}</td>
+                        <td>${costStr}</td>
+                        <td>¥${r.cash.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
+                        <td>¥${r.market_value.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
+                        <td>¥${r.total_equity.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
+                        <td class="${pnlClass}">${pnlSign}¥${r.total_pnl.toFixed(2)} (${pnlSign}${r.total_return_pct.toFixed(2)}%)</td>
+                    </tr>
+                `;
+            }).join("");
+        }
+    }
+
+    // Render Paper Trade Logs
+    const tradesList = document.getElementById("paperTradesList");
+    if (tradesList) {
+        const trades = portfolio.trades || [];
+        if (trades.length === 0) {
+            tradesList.innerHTML = '<div class="empty-state-mini">暂无模拟盘买卖成交记录（等待盘中策略信号触发）。</div>';
+        } else {
+            tradesList.innerHTML = trades.map(t => {
+                const isBuy = t.action === "BUY";
+                const badge = isBuy ? '<span style="color:#ef4444;font-weight:700;">🔴 买入</span>' : '<span style="color:#10b981;font-weight:700;">🟢 卖出</span>';
+                const pnlInfo = isBuy ? `投入 ¥${t.amount.toLocaleString()}` : `净盈亏 ${t.net_pnl >= 0 ? '+' : ''}¥${t.net_pnl.toFixed(2)} (${t.return_pct >= 0 ? '+' : ''}${t.return_pct.toFixed(2)}%)`;
+                return `
+                    <div class="paper-log-item">
+                        <div class="meta"><span>${badge} ${t.name} (${t.code})</span><span>${t.timestamp}</span></div>
+                        <div>价格 ¥${t.price.toFixed(2)} × ${t.shares} 股 | ${pnlInfo} | 原因：${t.reason}</div>
+                    </div>
+                `;
+            }).join("");
+        }
+    }
+}
+
+function renderNotificationLogs(logs) {
+    const list = document.getElementById("paperNotifList");
+    if (!list) return;
+    if (!logs || logs.length === 0) {
+        list.innerHTML = '<div class="empty-state-mini">暂无通知记录。</div>';
+        return;
+    }
+    list.innerHTML = logs.map(l => {
+        const color = l.status === "sent" ? "#34d399" : (l.status === "failed" ? "#ef4444" : "#fbbf24");
+        return `
+            <div class="paper-log-item">
+                <div class="meta"><span style="color:${color};font-weight:600;">[${l.status}] ${l.title}</span><span>${l.timestamp}</span></div>
+                <div>${l.detail}</div>
+            </div>
+        `;
+    }).join("");
 }

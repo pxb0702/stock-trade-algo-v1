@@ -531,7 +531,7 @@ class PaperTradingManager:
         """Build a clean Markdown table summarizing every stock after market close."""
         s = summary_data["summary"]
         lines = [
-            f"### 📊 A股量化模拟盘闭市汇报（{report_date}）",
+            f"### 📊 日线稳健波段模拟盘闭市汇报（{report_date}）",
             "",
             f"- **总初始本金**: ¥{s['total_initial']:,.2f}（{s['stock_count']} 支 × ¥100,000）",
             f"- **当前总资产**: **¥{s['total_equity']:,.2f}**（持仓 ¥{s['total_market_value']:,.2f} | 现金 ¥{s['total_cash']:,.2f}）",

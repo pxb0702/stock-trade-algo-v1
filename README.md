@@ -1,6 +1,6 @@
-# Stock Trade Algo v2.1 (A股双模自适应量化交易系统 · 自选股动态管理版)
+# 日线稳健波段 (`swing_daily`) — A股双模自适应量化交易系统
 
-专为 **中国 A 股市场 (China A-Shares)** 设计的高性能自适应量化回测与交易策略系统。基于真实 A 股微观制度建模（严格 **T+1 制度**、**100 股整手限制**、**印花税 0.05%**、**券商佣金万三且最低 5 元**、**过户费** 与 **滑点**）。
+专为 **中国 A 股市场 (China A-Shares)** 设计的高性能自适应量化回测与实时模拟盯盘系统（Web 端口 `:5000`，微信通知前缀 `[日线波段]`）。基于真实 A 股微观制度建模（严格 **T+1 制度**、**100 股整手限制**、**印花税 0.05%**、**券商佣金万三且最低 5 元**、**过户费** 与 **滑点**）。
 
 在 **v2.1** 中，系统不仅拥有经过平安银行等标的验证的高胜率 **双模自适应体系（Dual-Regime Architecture）**，更全面支持了 **用户自定义增加与删除自选股票/ETF 选项**，数据本地持久化存储，自由扩展回测标的池。
 
@@ -63,14 +63,14 @@
 ### 1. 命令行 CLI 回测 (以平安银行为例)
 
 ```bash
-# 运行平安银行 (000001) v2 优化回测
-python algo_trading_v1/run_backtest.py --code 000001 --start 2021-01-01 --end 2024-12-31 --tp 0.08 --sl 0.03
+# 运行平安银行 (000001) 日线稳健波段回测
+python swing_daily/run_backtest.py --code 000001 --start 2021-01-01 --end 2024-12-31 --tp 0.08 --sl 0.03
 
 # 运行比亚迪 (002594) 回测
-python algo_trading_v1/run_backtest.py --code 002594 --start 2021-01-01 --end 2024-12-31 --tp 0.10 --sl 0.035
+python swing_daily/run_backtest.py --code 002594 --start 2021-01-01 --end 2024-12-31 --tp 0.10 --sl 0.035
 
 # 运行贵州茅台 (600519) 回测
-python algo_trading_v1/run_backtest.py --code 600519 --start 2021-01-01 --end 2024-12-31 --tp 0.08 --sl 0.03
+python swing_daily/run_backtest.py --code 600519 --start 2021-01-01 --end 2024-12-31 --tp 0.08 --sl 0.03
 ```
 
 **CLI 参数说明**：
@@ -89,7 +89,7 @@ python algo_trading_v1/run_backtest.py --code 600519 --start 2021-01-01 --end 20
 启动本地轻量化 Web 服务器：
 
 ```bash
-python algo_trading_v1/start_dashboard.py
+python swing_daily/start_dashboard.py
 ```
 
 - 浏览器访问地址：**[http://127.0.0.1:5000](http://127.0.0.1:5000)**

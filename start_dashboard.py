@@ -1,7 +1,7 @@
 """
-One-Click Launcher for Stock Trade Algo v1 Interactive Dashboard
+One-Click Launcher for 日线稳健波段 (swing_daily) Interactive Dashboard
 Usage:
-    python start_dashboard.py
+    python swing_daily/start_dashboard.py
 """
 
 import os
@@ -35,7 +35,7 @@ def open_browser(port: int):
 if __name__ == "__main__":
     PORT = 5000
     print("=" * 65)
-    print("🚀 Starting Stock Trade Algo v1 Web Dashboard...")
+    print("🚀 Starting 日线稳健波段 (swing_daily) Web Dashboard...")
     print(f"📊 Access URL: http://127.0.0.1:{PORT}")
     print("=" * 65)
 

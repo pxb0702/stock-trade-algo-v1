@@ -405,12 +405,12 @@ def paper_wechat_test_api():
     try:
         summary = paper_manager.get_status()["summary"]
         md = (
-            f"这是一条来自 **Stock Trade Algo v2.2** 的微信连接测试消息：\n\n"
+            f"这是一条来自 **日线稳健波段 (swing_daily)** 的微信连接测试消息：\n\n"
             f"- 监控股票数：**{summary['stock_count']} 支**\n"
             f"- 模拟总资金：**¥{summary['total_equity']:,.2f}**\n"
             f"- 调度频率：交易日盘中每小时自动扫描 + 15:05 闭市表格汇总\n"
         )
-        res = send_wechat_message("🔔 量化监控微信通道测试成功", md, event_type="TEST")
+        res = send_wechat_message("🔔 日线稳健波段微信通道测试成功", md, event_type="TEST")
         return jsonify({
             "success": True,
             "result": res,
@@ -422,7 +422,7 @@ def paper_wechat_test_api():
 
 def start_server(port: int = 5000, debug: bool = False):
     print(f"\n=======================================================")
-    print(f"🚀 Stock Trade Algo v2 Dashboard is running!")
+    print(f"🚀 日线稳健波段 (swing_daily) Dashboard is running!")
     print(f"🌐 Access Dashboard at: http://127.0.0.1:{port}")
     print(f"=======================================================\n")
     app.run(host="0.0.0.0", port=port, debug=debug)

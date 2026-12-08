@@ -104,13 +104,13 @@ def _post_form(url: str, payload: Dict[str, str], timeout: float = 8.0) -> Dict[
         return json.loads(resp.read().decode("utf-8", errors="ignore"))
 
 
-MESSAGE_PREFIX = "[V1]"
+MESSAGE_PREFIX = "[日线波段]"
 
 
 def send_wechat_message(title: str, markdown_content: str, event_type: str = "SIGNAL") -> Dict[str, Any]:
     """
     Send a Markdown notification to WeChat via the configured provider.
-    Automatically prepends the V1 version prefix to distinguish from V2.
+    Automatically prepends the [日线波段] prefix to distinguish from other agents.
     If no SendKey/Token is configured yet, records the message locally as 'pending_key'.
     """
     cfg = load_wechat_config()

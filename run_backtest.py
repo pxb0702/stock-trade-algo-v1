@@ -50,7 +50,7 @@ def run_cli_backtest(
     console.print(Panel(f"[bold cyan]China A-Shares Quantitative Backtest Engine v2 (Dual-Regime)[/bold cyan]\n"
                         f"Asset: [yellow]{code}[/yellow] | Window: [green]{start_date} ~ {end_date}[/green] | Capital: [white]RMB {initial_cash:,.2f}[/white]\n"
                         f"Strategy: [magenta]Take Profit +{take_profit_pct*100:.1f}% | Stop Loss -{stop_loss_pct*100:.1f}% | ATR Trailing {atr_multiplier}x[/magenta]",
-                        title="[bold blue]Stock Trade Algo v2[/bold blue]", border_style="cyan"))
+                        title="[bold blue]日线稳健波段 (swing_daily)[/bold blue]", border_style="cyan"))
 
     # 1. Config
     config = TradingConfig(

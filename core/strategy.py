@@ -10,6 +10,16 @@ import pandas as pd
 import numpy as np
 
 
+def get_daily_limit_pct(code: str) -> float:
+    """Board-aware A-share daily price limit threshold (with slight buffer)."""
+    clean = "".join(filter(str.isdigit, str(code or "")))
+    if clean.startswith(("300", "301", "688", "689")):
+        return 19.5
+    if clean.startswith(("8", "4", "92")):
+        return 29.5
+    return 9.8
+
+
 class DualRegimeAdaptiveStrategy:
     """
     Dual-Regime Adaptive Quantitative Strategy:
@@ -26,7 +36,8 @@ class DualRegimeAdaptiveStrategy:
         slope_lookback: int = 5,
         enable_regime_filter: bool = True,
         enable_oversold_swing: bool = True,
-        lot_size: int = 100
+        lot_size: int = 100,
+        stock_code: str = "",
     ):
         self.fast_ema = fast_ema
         self.slow_ema = slow_ema
@@ -37,13 +48,16 @@ class DualRegimeAdaptiveStrategy:
         self.enable_regime_filter = enable_regime_filter
         self.enable_oversold_swing = enable_oversold_swing
         self.lot_size = lot_size
+        self.stock_code = stock_code
 
     def generate_signals(self, df: pd.DataFrame) -> pd.DataFrame:
         """
         Generate dual-regime buy and exit signals across the dataset.
         """
         data = df.copy()
-        
+        code = self.stock_code or str(df.attrs.get("stock_code", ""))
+        limit_pct = get_daily_limit_pct(code)
+
         # 1. Macro Trend Slope Filter
         sma60_slope = data['sma_60'] - data['sma_60'].shift(self.slope_lookback)
         if self.enable_regime_filter:
@@ -51,9 +65,10 @@ class DualRegimeAdaptiveStrategy:
         else:
             data['is_bull_regime'] = True
 
-        # 2. Limit-up check (can't buy if locked at ceiling)
-        data['is_limit_up'] = (data['close'] == data['high']) & (data['pct_change'] >= 9.8)
-        
+        # 2. Board-aware limit-up / limit-down check (A-share execution locks)
+        data['is_limit_up'] = (data['close'] >= data['high'] - 1e-4) & (data['pct_change'] >= limit_pct)
+        data['is_limit_down'] = (data['close'] <= data['low'] + 1e-4) & (data['pct_change'] <= -limit_pct)
+
         # 3. Mode A: Trend Momentum Signal
         trend_entry = (
             data['is_bull_regime'] &
@@ -62,7 +77,8 @@ class DualRegimeAdaptiveStrategy:
             (data['macd_hist'] > 0) &
             (data['macd_hist'] > data['macd_hist'].shift(1)) &
             (data['rsi'] < 70.0) &
-            (~data['is_limit_up'])
+            (~data['is_limit_up']) &
+            (~data['is_limit_down'])
         )
 
         # 4. Mode B: Oversold Panic Reversal Signal
@@ -73,7 +89,8 @@ class DualRegimeAdaptiveStrategy:
                 ((data['rsi_fast'] < 22) | (data['low'] < data['bb_lower'])) &
                 lower_rejection &
                 (data['macd_hist'] > data['macd_hist'].shift(1)) &
-                (~data['is_limit_up'])
+                (~data['is_limit_up']) &
+                (~data['is_limit_down'])
             )
         else:
             oversold_entry = pd.Series(False, index=data.index)

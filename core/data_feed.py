@@ -280,6 +280,27 @@ def fetch_from_akshare(code: str, start_date: str = "2020-01-01", end_date: str 
                 adjust="qfq"
             )
         else:
+            # Prefer AkShare Sina daily (fast, full 2021+ qfq history, avoids EastMoney proxy drops)
+            try:
+                prefix = get_market_prefix(clean_code)
+                df = ak.stock_zh_a_daily(
+                    symbol=f"{prefix}{clean_code}",
+                    start_date=start_date.replace("-", ""),
+                    end_date=end_date.replace("-", ""),
+                    adjust="qfq",
+                )
+                if df is not None and not df.empty:
+                    df = df.copy()
+                    df['date'] = pd.to_datetime(df['date'])
+                    df['turnover'] = pd.to_numeric(df.get('amount', df['volume'] * df['close']), errors='coerce').fillna(0.0)
+                    df = df[['date', 'open', 'high', 'low', 'close', 'volume', 'turnover']].drop_duplicates('date').sort_values('date').reset_index(drop=True)
+                    df['pct_change'] = (df['close'].pct_change().fillna(0.0) * 100.0).round(2)
+                    df.attrs['stock_name'] = resolve_stock_name(clean_code)
+                    df.attrs['stock_code'] = clean_code
+                    return df
+            except Exception:
+                pass
+
             df = ak.stock_zh_a_hist(
                 symbol=clean_code,
                 period="daily",
@@ -389,52 +410,94 @@ def load_stock_data(
         
     cache_file = os.path.join(CACHE_DIR, f"{clean_code}_daily.csv")
     
-    # 1. Check local cache
+    # 1. Check primary full-history local cache (do not serve short 240-bar CSI800 screen cache for 2021+ backtests)
+    csi_cache_file = os.path.join(CACHE_DIR, "csi800", f"{clean_code}_daily.csv")
+    start_dt = pd.to_datetime(start_date)
+    end_dt = pd.to_datetime(end_date)
     if use_cache and os.path.exists(cache_file):
         try:
-            mtime = os.path.getmtime(cache_file)
-            if time.time() - mtime < 21600:
-                df = pd.read_csv(cache_file)
-                df['date'] = pd.to_datetime(df['date'])
-                df = df[(df['date'] >= pd.to_datetime(start_date)) & (df['date'] <= pd.to_datetime(end_date))]
-                if len(df) > 30:
+            if time.time() - os.path.getmtime(cache_file) < 21600:
+                df_full = pd.read_csv(cache_file)
+                df_full['date'] = pd.to_datetime(df_full['date'])
+                covers_start = df_full['date'].min() <= (start_dt + pd.Timedelta(days=120)) or len(df_full) >= 600
+                df = df_full[(df_full['date'] >= start_dt) & (df_full['date'] <= end_dt)]
+                if len(df) > 30 and covers_start:
                     df = df.sort_values('date').reset_index(drop=True)
                     df.attrs['stock_name'] = resolve_stock_name(clean_code)
                     df.attrs['stock_code'] = clean_code
                     return df
         except Exception:
             pass
-            
-    # 2. Try yfinance
-    df = fetch_from_yfinance(clean_code, start_date=start_date, end_date=end_date)
-    
-    # 3. Try EastMoney API
+
+    # 2. For multi-year requests (e.g., 2021+), fetch full qfq history via AkShare Sina first
+    df = None
+    if start_dt < pd.Timestamp("2024-06-01"):
+        df = fetch_from_akshare(clean_code, start_date=start_date, end_date=end_date)
+
+    # 3. Try Tencent HTTP qfq daily (fast, up to 640 bars ~2.6 years)
+    if df is None or len(df) < 10:
+        try:
+            prefix = get_market_prefix(clean_code)
+            sym = f"{prefix}{clean_code}"
+            t_url = f"http://ifzq.gtimg.cn/appstock/app/fqkline/get?param={sym},day,{start_date},{end_date},640,qfq"
+            req = urllib.request.Request(t_url, headers={"User-Agent": "Mozilla/5.0"})
+            with urllib.request.urlopen(req, timeout=5.0) as resp:
+                payload = json.loads(resp.read().decode("utf-8", errors="ignore"))
+            node = ((payload or {}).get("data") or {}).get(sym) or {}
+            raw_rows = node.get("qfqday") or node.get("day") or []
+            if len(raw_rows) >= 30:
+                is_star = clean_code.startswith(("688", "689"))
+                rows = []
+                for r in raw_rows:
+                    if len(r) < 6:
+                        continue
+                    op, cl, hi, lo, rv = float(r[1]), float(r[2]), float(r[3]), float(r[4]), float(r[5])
+                    if cl <= 0 or op <= 0:
+                        continue
+                    vs = rv if is_star else rv * 100.0
+                    rows.append({"date": str(r[0])[:10], "open": op, "high": hi, "low": lo, "close": cl, "volume": rv, "turnover": round(vs * cl, 2)})
+                if len(rows) >= 30:
+                    df = pd.DataFrame(rows)
+                    df['date'] = pd.to_datetime(df['date'])
+                    df = df.drop_duplicates('date').sort_values('date').reset_index(drop=True)
+                    df['pct_change'] = (df['close'].pct_change().fillna(0.0) * 100.0).round(2)
+                    df.attrs['stock_name'] = resolve_stock_name(clean_code)
+                    df.attrs['stock_code'] = clean_code
+        except Exception:
+            df = None
+
+    # 4. Try yfinance
+    if df is None or len(df) < 10:
+        df = fetch_from_yfinance(clean_code, start_date=start_date, end_date=end_date)
+
+    # 5. Try EastMoney API
     if df is None or len(df) < 10:
         df = fetch_from_eastmoney(clean_code, start_date=start_date, end_date=end_date)
-        
-    # 4. Fallback to AkShare if needed
+
+    # 6. Fallback to AkShare if not yet tried
     if df is None or len(df) < 10:
         df = fetch_from_akshare(clean_code, start_date=start_date, end_date=end_date)
-        
-    # 5. Save to cache if fetched successfully
+
+    # 6. Save to cache if fetched successfully
     if df is not None and len(df) >= 10:
         try:
             df.to_csv(cache_file, index=False)
         except Exception:
             pass
         return df
-        
-    # 6. Fallback to local cache even if older
-    if os.path.exists(cache_file):
-        try:
-            df = pd.read_csv(cache_file)
-            df['date'] = pd.to_datetime(df['date'])
-            df = df.sort_values('date').reset_index(drop=True)
-            df.attrs['stock_name'] = resolve_stock_name(clean_code)
-            df.attrs['stock_code'] = clean_code
-            return df
-        except Exception:
-            pass
+
+    # 7. Fallback to local cache even if older
+    for cpath in (cache_file, csi_cache_file):
+        if os.path.exists(cpath):
+            try:
+                df = pd.read_csv(cpath)
+                df['date'] = pd.to_datetime(df['date'])
+                df = df.sort_values('date').reset_index(drop=True)
+                df.attrs['stock_name'] = resolve_stock_name(clean_code)
+                df.attrs['stock_code'] = clean_code
+                return df
+            except Exception:
+                pass
             
     # 7. Fallback to synthetic data
     return generate_synthetic_data(code=clean_code, name=resolve_stock_name(clean_code))

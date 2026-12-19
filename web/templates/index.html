@@ -10,7 +10,7 @@
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
     <!-- ECharts CDN -->
     <script src="https://cdn.jsdelivr.net/npm/echarts@5.5.0/dist/echarts.min.js"></script>
-    <link rel="stylesheet" href="/static/css/style.css?v=2.2.0">
+    <link rel="stylesheet" href="/static/css/style.css?v=2.3.0">
 </head>
 <body>
     <div class="app-layout">
@@ -24,8 +24,15 @@
                 </div>
             </div>
 
-            <!-- Quick Watchlist Container & Actions -->
-            <div class="watchlist-section">
+            <div class="nav-actions">
+                <span class="system-status"><span class="dot"></span> A股 T+1 仿真引擎 · 中证800</span>
+            </div>
+        </header>
+
+        <!-- Three-Row Stock Lists Bar -->
+        <section class="stock-lists-panel" aria-label="股票观察、目标与持仓列表">
+            <div class="stock-list-row">
+                <div class="stock-list-label watch-label"><i class="fa-solid fa-star"></i> 特别观察 list</div>
                 <div class="quick-watchlist" id="watchlistContainer">
                     {% for item in watchlist %}
                     <div class="watchlist-pill {% if loop.first %}active{% endif %}" data-code="{{ item.code }}">
@@ -33,26 +40,59 @@
                             <span class="code">{{ item.code }}</span>
                             <span class="name">{{ item.name }}</span>
                         </button>
-                        <button class="pill-del-btn" type="button" title="从自选列表移除 {{ item.name }}" data-code="{{ item.code }}">
+                        <button class="pill-del-btn" type="button" title="从特别观察列表移除 {{ item.name }}" data-code="{{ item.code }}">
                             <i class="fa-solid fa-xmark"></i>
                         </button>
                     </div>
                     {% endfor %}
                 </div>
                 <div class="watchlist-actions">
-                    <button class="btn-add-stock-pill" id="openAddModalBtn" type="button" title="添加新的股票或ETF到自选">
+                    <button class="btn-add-stock-pill" id="openAddModalBtn" type="button" title="添加新的股票或ETF到特别观察list">
                         <i class="fa-solid fa-plus"></i> 添加自选
                     </button>
-                    <button class="btn-reset-pills" id="resetWatchlistBtn" type="button" title="恢复默认自选股票池">
+                    <button class="btn-reset-pills" id="resetWatchlistBtn" type="button" title="恢复默认特别观察股票池">
                         <i class="fa-solid fa-rotate-left"></i>
                     </button>
                 </div>
             </div>
 
-            <div class="nav-actions">
-                <span class="system-status"><span class="dot"></span> A股 T+1 仿真引擎</span>
+            <div class="stock-list-row">
+                <div class="stock-list-label target-label"><i class="fa-solid fa-crosshairs"></i> 最新 target list</div>
+                <div class="quick-watchlist" id="targetListContainer">
+                    {% for item in target_list %}
+                    <div class="stock-row-pill target-pill" data-code="{{ item.code }}" data-name="{{ item.name }}">
+                        <button class="pill-select-btn" type="button" title="{{ item.selection_reason or item.signal_status or item.name }}">
+                            <span class="code">{{ item.code }}</span>
+                            <span class="name">{{ item.name }}</span>
+                            <span class="pill-score">{{ "%.0f"|format(item.selection_score or 0) }}分</span>
+                        </button>
+                    </div>
+                    {% else %}
+                    <span class="list-empty-hint">暂未生成中证800目标列表</span>
+                    {% endfor %}
+                </div>
+                <span class="list-row-meta" id="targetListMeta">中证800 · {{ target_list|length }} 支{% if start_trading_date %} · {{ start_trading_date }}起{% endif %}</span>
             </div>
-        </header>
+
+            <div class="stock-list-row">
+                <div class="stock-list-label holding-label"><i class="fa-solid fa-wallet"></i> 现在持仓股票</div>
+                <div class="quick-watchlist" id="holdingsListContainer">
+                    {% for item in holdings_list %}
+                    <div class="stock-row-pill holding-pill {% if (item.unrealized_pct or 0) >= 0 %}pos{% else %}neg{% endif %}" data-code="{{ item.code }}" data-name="{{ item.name }}">
+                        <button class="pill-select-btn" type="button" title="持股 {{ item.shares_held }} 股 (可卖 {{ item.shares_available }}) | 成本 ¥{{ '%.2f'|format(item.entry_price or 0) }}">
+                            <span class="code">{{ item.code }}</span>
+                            <span class="name">{{ item.name }}</span>
+                            <span class="pill-qty">{{ item.shares_held }}股</span>
+                            <span class="pill-pnl">{{ "%+.2f"|format(item.unrealized_pct or 0) }}%</span>
+                        </button>
+                    </div>
+                    {% else %}
+                    <span class="list-empty-hint">暂无持仓（空仓待开盘 / 等待策略信号）</span>
+                    {% endfor %}
+                </div>
+                <span class="list-row-meta" id="holdingsListMeta">{{ holdings_list|length }} 支持仓</span>
+            </div>
+        </section>
 
         <!-- Main Workspace -->
         <div class="workspace">
@@ -322,7 +362,7 @@
 
                             <!-- 9 Stocks Portfolio Table -->
                             <div class="paper-section-title">
-                                <i class="fa-solid fa-table-list"></i> 每日持仓与行情汇报表（指标数据自 2021-01-01 起计算）
+                                <i class="fa-solid fa-table-list"></i> 中证800自主精选9股持仓与行情表（每只¥10万 · 2026-12-21开盘启用）
                             </div>
                             <div class="table-responsive">
                                 <table class="trades-table" id="paperAccountsTable">
@@ -418,6 +458,6 @@
     <div class="toast-container" id="toastContainer"></div>
 
     <!-- Scripts -->
-    <script src="/static/js/app.js?v=2.2.0"></script>
+    <script src="/static/js/app.js?v=2.3.0"></script>
 </body>
 </html>

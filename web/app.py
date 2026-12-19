@@ -56,7 +56,17 @@ paper_manager.start_scheduler()
 @app.route("/")
 def index():
     today_date = datetime.now().strftime("%Y-%m-%d")
-    return render_template("index.html", watchlist=load_watchlist(), today_date=today_date)
+    pf = paper_manager.get_status()
+    target_list = pf.get("accounts", [])
+    holdings_list = [a for a in target_list if int(a.get("shares_held", 0)) > 0]
+    return render_template(
+        "index.html",
+        watchlist=load_watchlist(),
+        target_list=target_list,
+        holdings_list=holdings_list,
+        start_trading_date=pf.get("start_trading_date", ""),
+        today_date=today_date,
+    )
 
 
 @app.route("/api/watchlist", methods=["GET"])
@@ -366,6 +376,23 @@ def paper_report_api():
         return jsonify({
             "success": True,
             "report": result.get("report"),
+            "portfolio": result["portfolio"],
+            "notifications": load_notification_logs(limit=40),
+        })
+    except Exception as e:
+        return jsonify({"success": False, "message": str(e)}), 500
+
+
+@app.route("/api/paper/reselect", methods=["POST"])
+def paper_reselect_api():
+    try:
+        data = request.get_json(silent=True) or {}
+        force_refresh = bool(data.get("force_refresh", False))
+        send_wc = bool(data.get("send_wechat", False))
+        result = paper_manager.reselect_csi800_slots(force_refresh_cache=force_refresh, send_wechat=send_wc)
+        return jsonify({
+            "success": True,
+            "swaps": result.get("swaps", []),
             "portfolio": result["portfolio"],
             "notifications": load_notification_logs(limit=40),
         })
